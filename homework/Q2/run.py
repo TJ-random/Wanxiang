@@ -97,7 +97,8 @@ def main():
     for filename, data in (("validation", validation), ("test", scores), ("predictions", wide)):
         data.to_csv(OUT / f"{filename}.csv", index=False, float_format="%.12g", lineterminator="\n")
     (OUT / "experiment.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        json.dumps(meta, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8", newline="\n",
     )
     print("Validation ranking:\n", validation.to_string(index=False))
     print("Test:\n", scores.to_string(index=False))

@@ -1,0 +1,346 @@
+{
+  "boundaries": {
+    "train_end": "2019-04-08T19:30:00",
+    "validation_start": "2019-04-08T19:45:00",
+    "validation_end": "2019-05-11T17:30:00",
+    "test_start": "2019-05-11T17:45:00",
+    "test_end": "2019-06-13T15:45:00"
+  },
+  "inner_n_windows": 91,
+  "selected_model": "DirectRidgeTuned",
+  "selected_models": [
+    "DirectRidgeTuned",
+    "AutoRidge",
+    "SeasonalNaive",
+    "AutoLGBM"
+  ],
+  "ensemble_weights": {
+    "DirectRidgeTuned": 0.3496593245136088,
+    "AutoRidge": 0.24517823311141798,
+    "SeasonalNaive": 0.24089551075719573,
+    "AutoLGBM": 0.16426693161777756
+  },
+  "tuning_logs": {
+    "SeasonalNaive": [],
+    "AutoRidge": [
+      {
+        "origin": "2019-04-08T19:30:00",
+        "best_config": {
+          "model_params": {
+            "fit_intercept": false,
+            "alpha": 4.562047171833269
+          },
+          "mlf_init_params": {
+            "lags": [
+              96
+            ],
+            "target_transforms": [
+              {
+                "type": "Differences",
+                "differences": [
+                  1,
+                  96
+                ]
+              },
+              {
+                "type": "LocalStandardScaler"
+              }
+            ],
+            "lag_transforms": null,
+            "date_features": null,
+            "num_threads": 1
+          },
+          "mlf_fit_params": {}
+        },
+        "inner_score": 0.21366987683227476,
+        "inner_n_windows": 91,
+        "inner_step_size": 96,
+        "inner_refit": true,
+        "num_samples": 3
+      }
+    ],
+    "AutoLGBM": [
+      {
+        "origin": "2019-04-08T19:30:00",
+        "best_config": {
+          "model_params": {
+            "bagging_freq": 1,
+            "learning_rate": 0.05,
+            "verbosity": -1,
+            "n_estimators": 80,
+            "lambda_l1": 8.5760555256054e-05,
+            "lambda_l2": 0.0189968136862103,
+            "num_leaves": 2,
+            "feature_fraction": 0.8333833577228338,
+            "bagging_fraction": 0.8353189348090797,
+            "objective": "l1"
+          },
+          "mlf_init_params": {
+            "lags": [
+              96
+            ],
+            "target_transforms": [
+              {
+                "type": "GlobalSklearnTransformer",
+                "function": "log1p",
+                "inverse": "expm1"
+              },
+              {
+                "type": "Differences",
+                "differences": [
+                  1
+                ]
+              },
+              {
+                "type": "LocalStandardScaler"
+              }
+            ],
+            "lag_transforms": {
+              "1": [
+                "ExponentiallyWeightedMean(alpha=0.9)"
+              ]
+            },
+            "date_features": null,
+            "num_threads": 1
+          },
+          "mlf_fit_params": {}
+        },
+        "inner_score": 0.5905186483744912,
+        "inner_n_windows": 91,
+        "inner_step_size": 96,
+        "inner_refit": true,
+        "num_samples": 3
+      }
+    ],
+    "DirectRidgeTuned": [
+      {
+        "outer_origin": "2019-04-08T19:30:00",
+        "inner_last_target": "2019-04-08T19:30:00",
+        "selected_candidate": "DirectRidge_option_1",
+        "selected_params": {
+          "historical_covariate_cols": [
+            "lmd_totalirrad",
+            "lmd_diffuseirrad",
+            "lmd_temperature",
+            "lmd_pressure",
+            "lmd_winddirection",
+            "lmd_windspeed"
+          ],
+          "future_covariate_cols": [
+            "nwp_globalirrad",
+            "nwp_directirrad",
+            "nwp_temperature",
+            "nwp_humidity",
+            "nwp_windspeed",
+            "nwp_winddirection",
+            "nwp_pressure"
+          ],
+          "lags": 2,
+          "context_length": 672,
+          "alpha": 1.0,
+          "lower_bound": 0,
+          "upper_bound": null
+        },
+        "metric": "mae",
+        "score": 0.2333163170644039,
+        "inner_h": 96,
+        "inner_n_windows": 91,
+        "inner_step_size": 96
+      }
+    ]
+  },
+  "models": {
+    "SeasonalNaive": {
+      "params": {},
+      "capabilities": {
+        "uses_historical_covariates": false,
+        "uses_future_covariates": false,
+        "requires_future_covariates_in_history": false,
+        "required_future_covariate_cols": [],
+        "min_history": 96,
+        "context_length": null,
+        "tuning_mode": "fixed",
+        "update_mode": "frozen",
+        "supported_update_modes": [
+          "frozen"
+        ]
+      }
+    },
+    "AutoRidge": {
+      "params": {
+        "model_params": {
+          "fit_intercept": false,
+          "alpha": 4.562047171833269
+        },
+        "mlf_init_params": {
+          "lags": [
+            96
+          ],
+          "target_transforms": [
+            {
+              "type": "Differences",
+              "differences": [
+                1,
+                96
+              ]
+            },
+            {
+              "type": "LocalStandardScaler"
+            }
+          ],
+          "lag_transforms": null,
+          "date_features": null,
+          "num_threads": 1
+        },
+        "mlf_fit_params": {}
+      },
+      "capabilities": {
+        "uses_historical_covariates": false,
+        "uses_future_covariates": false,
+        "requires_future_covariates_in_history": false,
+        "required_future_covariate_cols": [],
+        "min_history": 2,
+        "context_length": 672,
+        "tuning_mode": "fixed",
+        "update_mode": "frozen",
+        "supported_update_modes": [
+          "frozen"
+        ]
+      }
+    },
+    "AutoLGBM": {
+      "params": {
+        "model_params": {
+          "bagging_freq": 1,
+          "learning_rate": 0.05,
+          "verbosity": -1,
+          "n_estimators": 80,
+          "lambda_l1": 8.5760555256054e-05,
+          "lambda_l2": 0.0189968136862103,
+          "num_leaves": 2,
+          "feature_fraction": 0.8333833577228338,
+          "bagging_fraction": 0.8353189348090797,
+          "objective": "l1"
+        },
+        "mlf_init_params": {
+          "lags": [
+            96
+          ],
+          "target_transforms": [
+            {
+              "type": "GlobalSklearnTransformer",
+              "function": "log1p",
+              "inverse": "expm1"
+            },
+            {
+              "type": "Differences",
+              "differences": [
+                1
+              ]
+            },
+            {
+              "type": "LocalStandardScaler"
+            }
+          ],
+          "lag_transforms": {
+            "1": [
+              "ExponentiallyWeightedMean(alpha=0.9)"
+            ]
+          },
+          "date_features": null,
+          "num_threads": 1
+        },
+        "mlf_fit_params": {}
+      },
+      "capabilities": {
+        "uses_historical_covariates": false,
+        "uses_future_covariates": false,
+        "requires_future_covariates_in_history": false,
+        "required_future_covariate_cols": [],
+        "min_history": 2,
+        "context_length": 672,
+        "tuning_mode": "fixed",
+        "update_mode": "frozen",
+        "supported_update_modes": [
+          "frozen"
+        ]
+      }
+    },
+    "DirectRidgeTuned": {
+      "params": {
+        "historical_covariate_cols": [
+          "lmd_totalirrad",
+          "lmd_diffuseirrad",
+          "lmd_temperature",
+          "lmd_pressure",
+          "lmd_winddirection",
+          "lmd_windspeed"
+        ],
+        "future_covariate_cols": [
+          "nwp_globalirrad",
+          "nwp_directirrad",
+          "nwp_temperature",
+          "nwp_humidity",
+          "nwp_windspeed",
+          "nwp_winddirection",
+          "nwp_pressure"
+        ],
+        "lags": 2,
+        "context_length": 672,
+        "alpha": 1.0,
+        "lower_bound": 0,
+        "upper_bound": null
+      },
+      "capabilities": {
+        "uses_historical_covariates": true,
+        "uses_future_covariates": true,
+        "requires_future_covariates_in_history": true,
+        "required_future_covariate_cols": [
+          "nwp_globalirrad",
+          "nwp_directirrad",
+          "nwp_temperature",
+          "nwp_humidity",
+          "nwp_windspeed",
+          "nwp_winddirection",
+          "nwp_pressure"
+        ],
+        "min_history": 4,
+        "context_length": 672,
+        "tuning_mode": "fixed",
+        "update_mode": "frozen",
+        "supported_update_modes": [
+          "frozen"
+        ]
+      }
+    }
+  },
+  "station_sha256_lf": "ac602fa88900b2e861864487434330d4ec0df45e86058320afdaa82028504e9a",
+  "scenarios": {
+    "train_pairs": 97,
+    "median": 0.03715918684939002,
+    "q75": 0.20343420895420486
+  },
+  "versions": {
+    "numpy": "2.1.3",
+    "scipy": "1.15.3",
+    "pandas": "2.2.3",
+    "scikit-learn": "1.6.1",
+    "mlforecast": "1.0.2",
+    "lightgbm": "4.6.0",
+    "optuna": "4.5.0",
+    "coreforecast": "0.0.16",
+    "utilsforecast": "0.2.15",
+    "matplotlib": "3.10.0"
+  },
+  "settings": {
+    "h": 96,
+    "step": 96,
+    "seasonality": 96,
+    "train": 0.6,
+    "validation": 0.2,
+    "metric": "mae",
+    "top_k": 4,
+    "seed": 0,
+    "num_samples": 3
+  }
+}
