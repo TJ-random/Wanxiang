@@ -1,0 +1,11 @@
+# Tested with CPython 3.13.5. The rolling engine is imported from this repository.
+numpy==2.1.3
+pandas==2.2.3
+scipy==1.15.3
+scikit-learn==1.6.1
+mlforecast==1.0.2
+coreforecast==0.0.16
+utilsforecast==0.2.15
+optuna==4.5.0
+lightgbm==4.6.0
+matplotlib==3.10.0
