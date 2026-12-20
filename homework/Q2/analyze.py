@@ -86,6 +86,20 @@ def diagnostics(data, windows, focus):
     return checks, diagnostic
 
 
+def lead_scores(data):
+    """Six four-hour bands. Each lead also has a fixed clock time at this station."""
+    rows = []
+    for band, group in data.groupby((data.lead - 1) // 16):
+        error = group[METHODS].sub(group.y, axis=0)
+        for name in METHODS:
+            rows.append(dict(
+                model=name, first_lead=16 * band + 1, last_lead=16 * (band + 1),
+                points=len(group), mae=error[name].abs().mean(), bias=error[name].mean(),
+                observed_mean=group.y.mean(), predicted_mean=group[name].mean(),
+            ))
+    return pd.DataFrame(rows)
+
+
 def main():
     predictions = pd.read_csv(OUT / "predictions.csv", parse_dates=["origin", "ds"])
     data = aligned_points(station(), predictions)
@@ -97,7 +111,7 @@ def main():
     case = worst_case(data, windows)
     focus = case[case.focus]
     checks, diagnostic = diagnostics(data, windows, focus)
-    for name, table in (("scenarios", scores), ("windows", windows),
+    for name, table in (("scenarios", scores), ("windows", windows), ("leads", lead_scores(data)),
                         ("clipping", checks), ("diagnostics", diagnostic),
                         ("case", case[["ds", "lead", "focus", "lmd_totalirrad", "nwp_globalirrad",
                                        "previous_ghi", "y", *METHODS]])):

@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 import pandas as pd
 
-from analyze import METHODS, SEGMENT, aligned_points, compare, worst_case
+from analyze import METHODS, SEGMENT, aligned_points, compare, lead_scores, worst_case
 from windows_q2 import H, scenario_plan, station
 
 
@@ -48,3 +48,12 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(case.origin.nunique(), 1)
         self.assertEqual(case.focus.sum(), SEGMENT)
         self.assertEqual(case.loc[case.focus, "lead"].tolist(), list(range(H-SEGMENT+1, H+1)))
+
+    def test_lead_bands_cover_the_same_data(self):
+        data = aligned_points(self.frame, self.x)
+        bands = lead_scores(data)
+        for name in METHODS:
+            part = bands[bands.model == name]
+            self.assertEqual(part.points.sum(), len(data))
+            self.assertEqual(part.first_lead.tolist(), list(range(1, H, 16)))
+            self.assertAlmostEqual(part.mae.mean(), (data[name] - data.y).abs().mean())
