@@ -14,26 +14,27 @@ from run import load
 DAY = 96
 FORECAST = ["site", "time", "capacity_mw", "nwp_ghi", "nwp_temp"]
 METHODS = ["SeasonalNaive", "OriginalRidge", "NoHistory", "History1d",
-           "NoVolatility", "NoIntraday", "History7d"]
+           "NoVolatility", "NoTempAnomaly", "NoIntraday", "History7d"]
 
 
 def ablations(model):
-    """在预测时分别屏蔽波动率证据和日内偏差项，其他参数保持不变。"""
-    # 令三类天气的波动率似然相同，归一化时该项抵消。
-    mu, sd = (values.copy() for values in model["weather"])
-    mu[:, 1], sd[:, 1] = 0.0, 1.0
-    no_volatility = {**model, "weather": (mu, sd)}
+    """依次去掉天气判别中的波动率、温度异常或辐照度的日内校正。"""
+    def without_evidence(column):
+        # 令三类天气在该列的似然相同，归一化时该项抵消。
+        mu, sd = (values.copy() for values in model["weather"])
+        mu[:, column], sd[:, column] = 0.0, 1.0
+        return {**model, "weather": (mu, sd)}
 
     # 保留日均水平和日照轮廓，去掉各时点相对日均值的校正。
     coef, scale = model["light"]
     no_intraday = {**model, "light": (coef * [1, 1, 0], scale)}
-    return no_volatility, no_intraday
+    return without_evidence(1), without_evidence(2), no_intraday
 
 
 def score(train, block, step):
     model = solution.fit(train)
     ridge = baseline.fit(train)
-    no_volatility, no_intraday = ablations(model)
+    no_volatility, no_temp_anomaly, no_intraday = ablations(model)
     for site, frame in block.groupby("site"):
         for start in range(7 * DAY, len(frame), step * DAY):
             history = frame.iloc[start - 7 * DAY:start]
@@ -45,6 +46,7 @@ def score(train, block, step):
                 solution.predict(model, history.iloc[:0], forecast),
                 solution.predict(model, history.iloc[-DAY:], forecast),
                 solution.predict(no_volatility, history, forecast),
+                solution.predict(no_temp_anomaly, history, forecast),
                 solution.predict(no_intraday, history, forecast),
                 solution.predict(model, history, forecast),
             ]
@@ -87,7 +89,12 @@ def evaluate(data, mode="blocks"):
 
 
 def report(results):
-    for phase, part in results.groupby("phase", sort=False):
+    groups = list(results.groupby("phase", sort=False))
+    earlier = results[results["phase"].isin(["development", "check"])]
+    if earlier["phase"].nunique() == 2:
+        groups.append(("development + check", earlier))
+
+    for phase, part in groups:
         table = part.groupby("site")[METHODS].mean()
         table.loc["Mean"] = table.mean(axis=0)
         print(f"\n{phase}  |  n = {len(part)}  |  nMAE (%)")

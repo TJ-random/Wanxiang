@@ -1,6 +1,7 @@
 """基于天气状态转移和日内辐照度校准的次日光伏预测。"""
 
 from math import erf
+from statistics import NormalDist
 
 import numpy as np
 
@@ -61,12 +62,19 @@ def _signal(ghi, temp, sky, cycle):
     return deviation + offset[:, None]
 
 
-def _weather(signal, limits):
+def _thermal_features(temp, signal, sky):
+    # 用参考峰值刻画季节，剔除与云量同步的温度扰动。
+    return np.column_stack((np.ones(len(sky)), sky.max(axis=1) / 1000,
+                            (temp - signal).mean(axis=1)))
+
+
+def _weather(signal, limits, thermal, season):
     # 用 logit 减弱强光和弱光时辐照度变化幅度受限的影响。
     low, high = limits
     level = ((signal - low) / (high - low)).clip(0.002, 0.998)
     z = np.log(level / (1 - level))
-    features = np.column_stack((level.mean(axis=1), np.diff(z).std(axis=1)))
+    anomaly = thermal[:, 2] - thermal[:, :2] @ season
+    features = np.column_stack((level.mean(axis=1), np.diff(z).std(axis=1), anomaly))
     return features, z
 
 
@@ -74,7 +82,8 @@ def _observations(ghi, temp, sky):
     ratio = ghi.sum(axis=1) / sky.sum(axis=1).clip(min=1)
     temp_change = np.diff(temp, n=2).std(axis=1)
     ghi_change = np.diff(ghi, n=2).std(axis=1) / sky.max(axis=1).clip(min=1)
-    return np.column_stack((ratio, temp_change, ghi_change))
+    changes = np.column_stack((temp_change, ghi_change))
+    return np.column_stack((ratio, np.log(changes.clip(min=1e-6))))
 
 
 def _cluster(observed):
@@ -117,10 +126,17 @@ def _gaussians(features, labels):
             np.stack([g.std(axis=0) for g in groups]).clip(min=1e-6))
 
 
-def _log_likelihood(features, stats):
+def _weather_stats(weather, labels):
+    # 样本较少的天气类型容易低估波动，方差向各类均值收缩。
+    mu, sd = _gaussians(weather, labels)
+    var = sd ** 2
+    return mu, np.sqrt(0.75 * var + 0.25 * var.mean(axis=0))
+
+
+def _log_likelihood(features, stats, weight=1.0):
     mu, sd = stats
     diff = (features[:, None, :] - mu) / sd
-    return (-0.5 * diff ** 2 - np.log(sd)).sum(axis=2)
+    return ((-0.5 * diff ** 2 - np.log(sd)) * weight).sum(axis=2)
 
 
 def _update(prior, log_likelihood):
@@ -128,24 +144,33 @@ def _update(prior, log_likelihood):
     return weight / weight.sum()
 
 
+def _daily_level(z):
+    # AR(1) 相关下的广义最小二乘均值，首尾两点的相邻观测较少。
+    rho = 0.9
+    extra = rho / (1 - rho)
+    return (z.sum(axis=1, keepdims=True) + extra * (z[:, :1] + z[:, -1:])) / (STEPS + 2 * extra)
+
+
 def _fit_light(sky, ghi, z, labels):
     """在各类天气下分别校准每日水平和日内偏差。"""
-    daily = z.mean(axis=1, keepdims=True)
+    daily = _daily_level(z)
     design = np.stack(np.broadcast_arrays(np.ones_like(z), daily, z - daily), axis=2)
     coefficients, scales = [], []
     for k in range(STATES):
         keep = labels == k
         x = design[keep].reshape(-1, 3)
         target = (ghi[keep] / sky[keep].clip(min=1)).ravel()
-        base = (sky[keep] / sky[keep].sum(axis=1, keepdims=True).clip(min=1)).ravel()
+        # 忽略日出、日落附近分母过小的点，每个训练日权重相同。
+        daylight = sky[keep] > 60
+        base = (daylight / daylight.sum(axis=1, keepdims=True).clip(min=1)).ravel()
         weight = base
 
         # 迭代加权最小二乘，减小少数大误差对回归系数的影响。
-        for _ in range(15):
-            gram = x.T @ (weight[:, None] * x) + np.diag([0.0, 1.0, 1.0])
+        for _ in range(9):
+            gram = x.T @ (weight[:, None] * x) + np.diag([0.0, 0.5, 0.5])
             coef = np.linalg.solve(gram, x.T @ (weight * target))
             residual = target - x @ coef
-            weight = base / np.hypot(residual, 0.01)
+            weight = base / np.hypot(residual, 0.05)
             weight *= base.sum() / weight.sum()
         coefficients.append(coef)
         scales.append(np.sqrt(np.average(residual ** 2, weights=base) + 0.02 ** 2))
@@ -154,13 +179,25 @@ def _fit_light(sky, ghi, z, labels):
 
 def _fit_power(sites, ghi, temp, power):
     # 各站使用独立的转换效率，共享温度和高辐照度修正项。
-    unique = np.unique(sites)
     g = ghi / 1000
-    columns = [g * (sites == site)[:, None] for site in unique]
-    columns += [g * (temp - 15) / 20, g * (g - 0.5)]
-    x = np.stack(columns, axis=2).reshape(-1, len(columns))
-    coef = np.linalg.lstsq(x, power.ravel(), rcond=None)[0]
-    return {site: (coef[i], coef[-2], coef[-1]) for i, site in enumerate(unique)}
+    factors = np.stack(((temp - 15) / 20, g - 0.5), axis=2)
+
+    # 先消去每天的整体效率，再从日内变化估计温度和辐照度的影响。
+    norm = (g ** 2).sum(axis=1, keepdims=True).clip(min=1e-8)
+    gain = (g * power).sum(axis=1, keepdims=True) / norm
+    center = ((g ** 2)[..., None] * factors).sum(axis=1) / norm
+    design = (g * gain)[..., None] * (factors - center[:, None, :])
+    residual = power - gain * g
+    coef = np.linalg.lstsq(design.reshape(-1, 2), residual.ravel(), rcond=None)[0]
+
+    adjusted = g * (1 + factors @ coef)
+    models = {}
+    for site in np.unique(sites):
+        keep = sites == site
+        x = adjusted[keep].ravel()
+        base = (x @ power[keep].ravel()) / max(x @ x, 1e-8)
+        models[site] = base * np.r_[1.0, coef]
+    return models
 
 
 def fit(train):
@@ -176,15 +213,21 @@ def fit(train):
     signal = _signal(pred_g, pred_t, sky, cycle)
     limits = np.quantile(signal, [0.0005, 0.9995])
     limits += np.array([-0.005, 0.005]) * (limits[1] - limits[0])
-    weather, z = _weather(signal, limits)
+    thermal = _thermal_features(pred_t, signal, sky)
+    season = np.linalg.lstsq(thermal[:, :2], thermal[:, 2], rcond=None)[0]
+    weather, z = _weather(signal, limits, thermal, season)
     observed = _observations(obs_g, obs_t, sky)
     labels = _cluster(observed)
+    temp_design = np.column_stack((thermal[:, 1:], np.eye(STATES)[labels]))
+    temperature = np.linalg.lstsq(temp_design, obs_t.mean(axis=1), rcond=None)[0]
     return {
         "cycle": cycle,
         "limits": limits,
         "chains": _transitions(sites, labels),
         "observed": _gaussians(observed, labels),
-        "weather": _gaussians(weather, labels),
+        "weather": _weather_stats(weather, labels),
+        "season": season,
+        "temperature": temperature,
         "light": _fit_light(sky, obs_g, z, labels),
         "power": _fit_power(sites, obs_g, obs_t, fraction),
     }
@@ -203,10 +246,20 @@ def _prior(models, history, site):
 def _median(prob, centers, scale):
     """对绝对误差取混合分布的逐点中位数。"""
     low, high = centers.min(axis=1), centers.max(axis=1)
+    k = prob.argmax()
+    if prob[k] > 0.5:
+        # 其余状态的累计概率至多为 1 - prob[k]，据此缩窄搜索区间。
+        radius = scale[k] * NormalDist().inv_cdf(0.5 / prob[k])
+        low = np.maximum(low, centers[:, k] - radius)
+        high = np.minimum(high, centers[:, k] + radius)
+
     error_function = np.vectorize(erf, otypes=[float])
-    for _ in range(16):
+    denom = np.sqrt(2) * scale
+    for _ in range(24):
+        if not np.any(high - low > 1e-6):
+            break
         mid = (low + high) / 2
-        cdf = error_function((mid[:, None] - centers) / (np.sqrt(2) * scale)) @ prob
+        cdf = error_function((mid[:, None] - centers) / denom) @ prob
         low, high = np.where(cdf < 0, mid, low), np.where(cdf < 0, high, mid)
     return (low + high) / 2
 
@@ -218,13 +271,22 @@ def predict(models, history, forecast):
     ghi, temp = _days(forecast, "nwp_ghi"), _days(forecast, "nwp_temp")
     sky = _sky(ghi)
     signal = _signal(ghi, temp, sky, models["cycle"])
-    weather, z = _weather(signal, models["limits"])
-    prob = _update(prior, _log_likelihood(weather, models["weather"])[0])
+    thermal = _thermal_features(temp, signal, sky)
+    weather, z = _weather(signal, models["limits"], thermal, models["season"])
+    # 温度异常仅作为辅助证据，降低与光照特征重复计入的影响。
+    evidence = _log_likelihood(weather, models["weather"], np.array([1.0, 1.0, 0.5]))
+    prob = _update(prior, evidence[0])
 
     coef, scale = models["light"]
-    centers = coef[:, 0] + z.mean() * coef[:, 1] + (z[0, :, None] - z.mean()) * coef[:, 2]
-    light = _median(prob, centers, scale).clip(0, 1.3)
-    g = sky[0] * light / 1000
-    base, thermal, curvature = models["power"][site]
-    fraction = g * (base + thermal * (temp[0] - 15) / 20 + curvature * (g - 0.5))
+    daily = _daily_level(z)[0, 0]
+    centers = coef[:, 0] + daily * coef[:, 1] + (z[0, :, None] - daily) * coef[:, 2]
+    g = sky[0] / 1000
+    day = g > 0
+    g[day] *= _median(prob, centers[day], scale).clip(0, 1.3)
+
+    # 只校准预报的日均温度，保留日内起伏。
+    daily_temp = np.r_[thermal[0, 1:], prob] @ models["temperature"]
+    corrected = temp[0] - temp.mean() + daily_temp
+    base, temp_coef, curvature = models["power"][site]
+    fraction = g * (base + temp_coef * (corrected - 15) / 20 + curvature * (g - 0.5))
     return fraction.clip(0, 1) * forecast["capacity_mw"].to_numpy()
